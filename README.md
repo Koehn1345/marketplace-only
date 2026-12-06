@@ -2,7 +2,7 @@
 
 A tiny Chrome extension that turns facebook.com into Marketplace and nothing else.
 
-- Any Facebook page that isn't Marketplace redirects to `facebook.com/marketplace/`
+- The feed, Watch, Reels, Groups, Gaming, Friends and Notifications redirect to `facebook.com/marketplace/`
 - Links to the feed, Watch, Reels, Groups, Gaming and Friends do nothing when clicked
 - Top-bar tabs, the notifications bell, the app menu and Messenger chat heads are hidden
 - Login, 2FA, settings and `/messages` still work, so you can sign in and reply to sellers
@@ -51,4 +51,4 @@ Facebook redesigns often. If a tab or button reappears:
 3. Add a selector to `hide.css`
 4. Click the reload icon on the extension in `chrome://extensions`
 
-To allow another section of Facebook, add its path to `ALLOWED_PREFIXES` in `content.js`.
+To block another section of Facebook, add its path to `BLOCKED_PREFIXES` in `content.js` (and in `marketplace-only.user.js` for Safari).

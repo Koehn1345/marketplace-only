@@ -1,61 +1,43 @@
 // Marketplace Only — keeps facebook.com pinned to Marketplace.
 //
-// Facebook is a single-page app, so most navigation never triggers a page
-// load. We cover three cases:
-//   1. Full page loads   -> checked immediately at document_start
-//   2. Link clicks       -> intercepted in the capture phase before FB handles them
-//   3. In-app route changes we missed -> a light URL watcher catches them
+// Blocks the distracting sections (feed, Watch, Reels, Groups, Gaming,
+// Friends, Notifications...) and sends you back to Marketplace. Everything
+// else is allowed, so search, photos, listings and messages keep working.
 
-const HOME = "https://www.facebook.com/marketplace/";
+const HOME = location.origin + "/marketplace/";
 
-// Paths that are allowed besides Marketplace itself.
-// Login/security flows must stay reachable or you can lock yourself out.
-// /messages is allowed so you can reply to buyers and sellers.
-const ALLOWED_PREFIXES = [
-  "/marketplace",
-  "/messages",
-  "/login",
-  "/checkpoint",
-  "/two_step_verification",
-  "/recover",
-  "/logout",
-  "/settings",
-  "/privacy",
-  "/help",
-  "/ajax",
-  "/dialog",
-  "/photo", // some listing photo viewers
+const BLOCKED_EXACT = ["/", "/home.php", "/index.php"];
+const BLOCKED_PREFIXES = [
+  "/watch", "/video", "/videos", "/reel", "/reels",
+  "/groups", "/gaming", "/friends", "/notifications",
+  "/stories", "/story.php", "/bookmarks", "/menu", "/feeds",
+  "/memories", "/onthisday", "/events", "/pages", "/news",
 ];
 
-function isAllowed(pathname) {
-  return ALLOWED_PREFIXES.some(
-    (p) => pathname === p || pathname.startsWith(p + "/") || pathname.startsWith(p + "?")
-  );
+function isBlocked(url) {
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  if (/marketplace/i.test(url.pathname + url.search)) return false;
+  if (BLOCKED_EXACT.includes(path) || BLOCKED_EXACT.includes(url.pathname)) return true;
+  return BLOCKED_PREFIXES.some((p) => path === p || path.startsWith(p + "/") || path.startsWith(p + "."));
 }
 
 function enforce() {
-  if (!isAllowed(location.pathname)) {
-    location.replace(HOME);
-  }
+  if (isBlocked(location)) location.replace(HOME);
 }
 
-// 1. Full page loads
+// Full page loads
 enforce();
 
-// 2. Clicks on links that would leave Marketplace
+// Clicks on links into blocked sections
 document.addEventListener(
   "click",
   (e) => {
     const a = e.target.closest && e.target.closest("a[href]");
     if (!a) return;
     let url;
-    try {
-      url = new URL(a.href, location.href);
-    } catch {
-      return;
-    }
-    if (!url.hostname.endsWith("facebook.com")) return; // outside links are fine
-    if (!isAllowed(url.pathname)) {
+    try { url = new URL(a.href, location.href); } catch { return; }
+    if (!url.hostname.endsWith("facebook.com")) return;
+    if (isBlocked(url)) {
       e.preventDefault();
       e.stopImmediatePropagation();
     }
@@ -63,11 +45,11 @@ document.addEventListener(
   true
 );
 
-// 3. Catch route changes we didn't intercept (back button, programmatic nav)
-let lastPath = location.pathname;
+// In-app route changes
+let lastHref = location.href;
 setInterval(() => {
-  if (location.pathname !== lastPath) {
-    lastPath = location.pathname;
+  if (location.href !== lastHref) {
+    lastHref = location.href;
     enforce();
   }
 }, 400);
