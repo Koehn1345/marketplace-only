@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marketplace Only
 // @description  Locks facebook.com to Marketplace and hides the feed, Reels, Watch, Groups and other distractions.
-// @version      1.2.0
+// @version      1.3.0
 // @match        *://*.facebook.com/*
 // @run-at       document-start
 // @inject-into  content
@@ -125,13 +125,23 @@
 
   // Never touch search boxes, dialogs/overlays (search, photo viewer),
   // or anything labelled Marketplace.
+  // Anything mentioning search or Marketplace, by label, placeholder or text.
+  const KEEP_INSIDE =
+    "[aria-label*='search' i], [aria-label*='marketplace' i], [placeholder], " +
+    "[href*='marketplace'], [href*='search']";
+
   function isProtected(el) {
     if (!el || !el.matches) return false;
     if (el.matches(SEARCHY) || el.querySelector(SEARCHY)) return true;
+    if (el.matches(KEEP_INSIDE) || el.querySelector(KEEP_INSIDE)) return true;
     if (el.closest("[role='dialog'], [role='search'], [aria-modal='true'], form")) return true;
+    if (/search|marketplace/i.test(el.textContent || "")) return true;
     const label = el.getAttribute("aria-label") || "";
-    return /marketplace|photo|image|listing/i.test(label);
+    return /photo|image|listing/i.test(label);
   }
+
+  // Only ever hide single controls, never containers that could hold search.
+  const CONTROL = "a, button, [role='link'], [role='button'], [role='tab']";
 
   function isPinned(el) {
     const pos = getComputedStyle(el).position;
@@ -151,13 +161,14 @@
       const label = el.getAttribute("aria-label").trim().toLowerCase();
       const base = label.split(/[,(]/)[0].trim();
       if (TOP_ICON_LABELS.includes(label) || TOP_ICON_LABELS.includes(base)) {
-        const target = el.closest("a, [role='link'], [role='button'], [role='tab']") || el;
-        if (!isProtected(target)) hide(target);
+        const target = el.matches(CONTROL) ? el : el.closest(CONTROL);
+        if (target && !isProtected(target)) hide(target);
       }
     });
 
-    // b) Bottom/top tab bars (not the banner, which can hold search)
-    document.querySelectorAll("[role='tablist'], [role='navigation']").forEach((bar) => {
+    // b) Whole tab bars only when they hold nothing search/Marketplace related
+    //    (otherwise the individual tabs are hidden by step a)
+    document.querySelectorAll("[role='tablist']").forEach((bar) => {
       if (!bar.hasAttribute(HIDDEN) && !isProtected(bar)) hide(bar);
     });
 
