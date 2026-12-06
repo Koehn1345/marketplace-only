@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Marketplace Only",
+  "version": "1.0.0",
+  "description": "Locks facebook.com to Marketplace and hides the feed, Reels, Watch, Groups and other distractions.",
+  "content_scripts": [
+    {
+      "matches": ["*://*.facebook.com/*"],
+      "js": ["content.js"],
+      "css": ["hide.css"],
+      "run_at": "document_start"
+    }
+  ]
+}

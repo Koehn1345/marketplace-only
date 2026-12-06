@@ -1,0 +1,46 @@
+/*
+  Marketplace Only — hides non-Marketplace UI.
+
+  Facebook's class names are randomized and change constantly, so these rules
+  target link destinations and aria-labels instead, which are much more stable.
+  If something reappears after a Facebook update, inspect it in DevTools and
+  add a selector here.
+*/
+
+/* Top-bar tabs: Home, Video/Watch, Groups, Gaming, Friends, Reels */
+div[role="banner"] a[href="/"],
+div[role="banner"] a[href="https://www.facebook.com/"],
+div[role="banner"] a[href*="/watch"],
+div[role="banner"] a[href*="/video"],
+div[role="banner"] a[href*="/groups"],
+div[role="banner"] a[href*="/gaming"],
+div[role="banner"] a[href*="/friends"],
+div[role="banner"] a[href*="/reel"] {
+  display: none !important;
+}
+
+/* Notifications bell */
+div[role="banner"] [aria-label="Notifications"],
+div[role="banner"] [aria-label^="Notifications,"] {
+  display: none !important;
+}
+
+/* Menu (the 9-dot grid that links to every other FB product) */
+div[role="banner"] [aria-label="Menu"] {
+  display: none !important;
+}
+
+/* Messenger pop-up chat heads and the floating "new message" button.
+   (Full /messages pages still work for talking to sellers.) */
+[aria-label="New message"],
+[aria-label="Chats"][role="complementary"],
+div[data-pagelet="ChatTab"] {
+  display: none !important;
+}
+
+/* Stories / Reels trays if they ever bleed into Marketplace pages */
+div[data-pagelet="Stories"],
+div[aria-label="Stories"],
+div[aria-label="Reels"] {
+  display: none !important;
+}
