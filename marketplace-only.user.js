@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marketplace Only
 // @description  Locks facebook.com to Marketplace and hides the feed, Reels, Watch, Groups and other distractions.
-// @version      1.3.0
+// @version      1.4.0
 // @match        *://*.facebook.com/*
 // @run-at       document-start
 // @inject-into  content
@@ -11,9 +11,15 @@
 // Same idea as the Chrome extension, in one file, for Safari on
 // iPhone/iPad/Mac via the free "Userscripts" app.
 //
-// v1.2: switched from an allowlist to a blocklist. Facebook's mobile site
-// uses many helper pages for search, photos and listings, so instead of
-// guessing every one we only block the distracting sections.
+// v1.4: built against the real signed-in mobile layout.
+//  - The mobile site briefly switches the address to "facebook.com/" for the
+//    search screen and the photo viewer, so "/" is only blocked on a full
+//    page load, never during in-app navigation.
+//  - Hides the six top tabs (feed, friends, messages, reels, notifications,
+//    marketplace) by their exact "N of 6" labels.
+//  - Hides the pinned "Open app" bar and dismisses the
+//    "Facebook is better on the app" pop-up by tapping "Not now".
+//  - Much lighter page scanning, so scrolling stays smooth.
 
 (function () {
   "use strict";
@@ -21,9 +27,11 @@
   const HOME = location.origin + "/marketplace/";
 
   // ---------------------------------------------------------------------------
-  // 1. Pages that send you back to Marketplace
+  // 1. Navigation
   // ---------------------------------------------------------------------------
-  const BLOCKED_EXACT = ["/", "/home.php", "/index.php"];
+  // Blocked only when you open them directly (full page load)
+  const BLOCKED_ON_LOAD = ["/", "/home.php", "/index.php"];
+  // Blocked always
   const BLOCKED_PREFIXES = [
     "/watch", "/video", "/videos", "/reel", "/reels",
     "/groups", "/gaming", "/friends", "/notifications",
@@ -31,21 +39,27 @@
     "/memories", "/onthisday", "/events", "/pages", "/news",
   ];
 
-  function isBlocked(url) {
-    const path = url.pathname.replace(/\/+$/, "") || "/";
-    // Anything that's clearly Marketplace is always fine (incl. search pages)
-    if (/marketplace/i.test(url.pathname + url.search)) return false;
-    if (BLOCKED_EXACT.includes(path) || BLOCKED_EXACT.includes(url.pathname)) return true;
+  function cleanPath(url) {
+    return url.pathname.replace(/\/+$/, "") || "/";
+  }
+
+  function isMarketplace(url) {
+    return /marketplace/i.test(url.pathname + url.search);
+  }
+
+  function isBlockedSection(url) {
+    if (isMarketplace(url)) return false;
+    const path = cleanPath(url);
     return BLOCKED_PREFIXES.some((p) => path === p || path.startsWith(p + "/") || path.startsWith(p + "."));
   }
 
-  function enforce() {
-    if (isBlocked(location)) location.replace(HOME);
+  // Full page load: also send the bare home/feed address to Marketplace
+  if (!isMarketplace(location) &&
+      (BLOCKED_ON_LOAD.includes(cleanPath(location)) || BLOCKED_ON_LOAD.includes(location.pathname) || isBlockedSection(location))) {
+    location.replace(HOME);
   }
 
-  enforce();
-
-  // Block taps on links into blocked sections
+  // Links into blocked sections do nothing
   document.addEventListener(
     "click",
     (e) => {
@@ -53,8 +67,7 @@
       if (!a) return;
       let url;
       try { url = new URL(a.href, location.href); } catch { return; }
-      if (!url.hostname.endsWith("facebook.com")) return;
-      if (isBlocked(url)) {
+      if (url.hostname.endsWith("facebook.com") && isBlockedSection(url)) {
         e.preventDefault();
         e.stopImmediatePropagation();
       }
@@ -62,18 +75,18 @@
     true
   );
 
-  // Catch in-app route changes
+  // In-app navigation: only the clearly distracting sections
   let lastHref = location.href;
-  setInterval(() => {
-    if (location.href !== lastHref) {
-      lastHref = location.href;
-      enforce();
-    }
-  }, 400);
-  window.addEventListener("popstate", enforce);
+  function checkRoute() {
+    if (location.href === lastHref) return;
+    lastHref = location.href;
+    if (isBlockedSection(location)) location.replace(HOME);
+  }
+  setInterval(checkRoute, 500);
+  window.addEventListener("popstate", checkRoute);
 
   // ---------------------------------------------------------------------------
-  // 2. Desktop-layout hiding (stable hrefs / aria-labels)
+  // 2. Desktop layout: hide by stable hrefs / aria-labels
   // ---------------------------------------------------------------------------
   const css = `
     div[role="banner"] a[href="/"],
@@ -86,7 +99,8 @@
     div[role="banner"] [aria-label="Menu"],
     [aria-label="New message"],
     div[data-pagelet="ChatTab"],
-    div[data-pagelet="Stories"]
+    div[data-pagelet="Stories"],
+    [data-mpo-hidden]
     { display: none !important; }
   `;
   const style = document.createElement("style");
@@ -94,113 +108,77 @@
   (document.head || document.documentElement).appendChild(style);
 
   // ---------------------------------------------------------------------------
-  // 3. Mobile-layout cleanup: top icons and "Open App" prompts
+  // 3. Mobile layout
   // ---------------------------------------------------------------------------
-  // Matched by accessible label. Plain "search" is deliberately NOT here,
-  // because Marketplace's own search box can carry that label.
-  const TOP_ICON_LABELS = [
-    "home", "facebook", "video", "watch", "reels", "friends", "groups",
-    "gaming", "notifications", "menu", "messenger", "chats",
-    "search facebook", "create", "make a post", "create a post",
-    "stories", "news feed", "feeds",
-  ];
-
-  const OPEN_APP_TEXT = /^(open( in)?( the)? app|use (the )?app|get (the )?app|open facebook( app)?|switch to (the )?app)$/i;
-
   const HIDDEN = "data-mpo-hidden";
-
-  function hide(el) {
-    if (el && !el.hasAttribute(HIDDEN)) {
-      el.setAttribute(HIDDEN, "");
-      el.style.setProperty("display", "none", "important");
-    }
-  }
-
-  function unhide(el) {
-    el.removeAttribute(HIDDEN);
-    el.style.removeProperty("display");
-  }
-
-  const SEARCHY = "input, textarea, [contenteditable='true'], [role='searchbox'], [role='search'], [role='combobox']";
-
-  // Never touch search boxes, dialogs/overlays (search, photo viewer),
-  // or anything labelled Marketplace.
-  // Anything mentioning search or Marketplace, by label, placeholder or text.
-  const KEEP_INSIDE =
-    "[aria-label*='search' i], [aria-label*='marketplace' i], [placeholder], " +
-    "[href*='marketplace'], [href*='search']";
-
-  function isProtected(el) {
-    if (!el || !el.matches) return false;
-    if (el.matches(SEARCHY) || el.querySelector(SEARCHY)) return true;
-    if (el.matches(KEEP_INSIDE) || el.querySelector(KEEP_INSIDE)) return true;
-    if (el.closest("[role='dialog'], [role='search'], [aria-modal='true'], form")) return true;
-    if (/search|marketplace/i.test(el.textContent || "")) return true;
-    const label = el.getAttribute("aria-label") || "";
-    return /photo|image|listing/i.test(label);
-  }
-
-  // Only ever hide single controls, never containers that could hold search.
-  const CONTROL = "a, button, [role='link'], [role='button'], [role='tab']";
+  const hide = (el) => el && el.setAttribute(HIDDEN, "");
 
   function isPinned(el) {
     const pos = getComputedStyle(el).position;
     return pos === "fixed" || pos === "sticky";
   }
 
+  // Text nodes containing a phrase (native XPath: fast even on long pages)
+  function textNodes(phrase) {
+    const out = [];
+    const snap = document.evaluate(
+      "//body//text()[contains(., '" + phrase + "')]",
+      document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null
+    );
+    for (let i = 0; i < snap.snapshotLength; i++) out.push(snap.snapshotItem(i));
+    return out;
+  }
+
+  let dismissedSheet = false;
+
   function clean() {
-    // Undo anything that has since become protected (e.g. a bar that now
-    // holds the search box after you tap it)
-    document.querySelectorAll("[" + HIDDEN + "]").forEach((el) => {
-      if (isProtected(el)) unhide(el);
-    });
-
-    // a) Top icons
-    document.querySelectorAll("[aria-label]").forEach((el) => {
-      if (el.hasAttribute(HIDDEN) || isProtected(el)) return;
-      const label = el.getAttribute("aria-label").trim().toLowerCase();
-      const base = label.split(/[,(]/)[0].trim();
-      if (TOP_ICON_LABELS.includes(label) || TOP_ICON_LABELS.includes(base)) {
-        const target = el.matches(CONTROL) ? el : el.closest(CONTROL);
-        if (target && !isProtected(target)) hide(target);
+    // a) The six top tabs: "feed, 1,800 new, 1 of 6" ... "marketplace, 6 of 6".
+    //    They share a row with the Marketplace header + search, so only the
+    //    tabs themselves are hidden.
+    document.querySelectorAll("[role='tab'][aria-label]").forEach((t) => {
+      if (/\b\d+ of \d+$/.test(t.getAttribute("aria-label"))) {
+        hide(t);
+        // The row has a fixed height; let it shrink so no blank gap is left
+        const bar = t.closest("[role='tablist']");
+        if (bar) bar.style.setProperty("height", "auto", "important");
       }
     });
 
-    // b) Whole tab bars only when they hold nothing search/Marketplace related
-    //    (otherwise the individual tabs are hidden by step a)
-    document.querySelectorAll("[role='tablist']").forEach((bar) => {
-      if (!bar.hasAttribute(HIDDEN) && !isProtected(bar)) hide(bar);
+    // b) Pinned "Open app" / "Get app" bars
+    ["Open app", "Get app", "Use Facebook app"].forEach((phrase) => {
+      textNodes(phrase).forEach((node) => {
+        let el = node.parentElement;
+        for (let p = el; p && p !== document.body; p = p.parentElement) {
+          if (isPinned(p)) { hide(p); return; }
+        }
+        const btn = el && el.closest("[role='button'], a, button");
+        if (btn && !/search/i.test(btn.getAttribute("aria-label") || "")) hide(btn);
+      });
     });
 
-    // c) Facebook logo / home links
-    document.querySelectorAll("a[href='/'], a[href='https://m.facebook.com/'], a[href='https://www.facebook.com/'], a[href*='/home.php']")
-      .forEach((a) => { if (!isProtected(a)) hide(a); });
+    // c) "Facebook is better on the app" pop-up: tap "Not now" so it closes
+    //    properly (hiding it can leave a grey overlay that blocks taps)
+    if (!dismissedSheet) {
+      textNodes("better on the app").forEach((node) => {
+        for (let p = node.parentElement, i = 0; p && p !== document.body && i < 15; p = p.parentElement, i++) {
+          const notNow = [...p.querySelectorAll("[role='button'], button")]
+            .find((b) => /^not now$/i.test((b.textContent || "").trim()) || /^not now$/i.test(b.getAttribute("aria-label") || ""));
+          if (notNow) { notNow.click(); dismissedSheet = true; return; }
+        }
+      });
+    }
 
-    // d) "Open App" buttons and banners: hide the pinned bar they sit in
-    document.querySelectorAll("a, button, [role='button'], [role='link'], span, div").forEach((el) => {
-      if (el.hasAttribute(HIDDEN) || el.children.length > 3) return;
-      const text = (el.textContent || "").trim();
-      if (text.length > 30 || !OPEN_APP_TEXT.test(text)) return;
-      let target = el.closest("a, button, [role='button'], [role='link']") || el;
-      for (let p = target; p && p !== document.body; p = p.parentElement) {
-        if (isPinned(p)) { target = p; break; }
-      }
-      if (!isProtected(target)) hide(target);
-    });
-
-    // e) App-store / deep links
-    document.querySelectorAll("a[href^='fb://'], a[href^='intent:'], a[href*='apps.apple.com'], a[href*='itunes.apple.com'], a[href*='play.google.com']")
-      .forEach((a) => hide(a));
-
-    // f) Safari's own "Open in app" smart banner
+    // d) App-store / deep links, and Safari's own app banner
+    document.querySelectorAll("a[href^='fb://'], a[href^='intent:'], a[href*='apps.apple.com'], a[href*='itunes.apple.com']")
+      .forEach(hide);
     document.querySelectorAll("meta[name='apple-itunes-app']").forEach((m) => m.remove());
   }
 
-  let queued = false;
+  // Re-run as Facebook renders, at most every 400 ms so scrolling stays smooth
+  let timer = null;
   new MutationObserver(() => {
-    if (queued) return;
-    queued = true;
-    requestAnimationFrame(() => { queued = false; clean(); });
+    if (timer) return;
+    timer = setTimeout(() => { timer = null; clean(); }, 400);
   }).observe(document.documentElement, { childList: true, subtree: true });
-  clean();
+  document.addEventListener("DOMContentLoaded", clean);
 })();
